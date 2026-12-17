@@ -22,7 +22,7 @@ $ gamelock status
 - **`gamelockd`** é um daemon root e leve: só Python stdlib, uma varredura do `/proc` a cada 3 s e ~15 MB de RAM. Ele **nunca acessa a rede sozinho**.
 - **`gamelock status`** é o único momento em que algo consulta o LeetCode. Ele busca o total de problemas resolvidos no seu perfil público (API GraphQL). Cada problema novo desde a última consulta vale `minutes_per_problem` minutos, e o tempo acumula. Refazer um problema não conta.
 - A primeira consulta só grava a **linha de base**. Problemas resolvidos antes da instalação não valem.
-- O CLI só conversa com o daemon pelo socket `/run/gamelock.sock`. O estado (`/var/lib/gamelock`) e o config (`/etc/gamelock`) pertencem ao root, então não dá para "se dar" tempo editando um arquivo.
+- O CLI só conversa com o daemon pelo socket `/run/gamelock.sock`. O estado (`/var/lib/gamelock`), o config e os dados pessoais (`/etc/gamelock`) pertencem ao root, então não dá para "se dar" tempo editando um arquivo nem trocar de conta do LeetCode.
 - Avisos chegam 5 min e 1 min antes do tempo acabar.
 
 ### Como os jogos são detectados
@@ -54,13 +54,14 @@ Requisitos: Linux com systemd, Python ≥ 3.11, `openssl`, `notify-send` e `cert
 ```bash
 git clone https://github.com/wennerl77/gamelock.git
 cd gamelock
-sudo ./install.sh        # pergunta seu username do LeetCode
+cp .env.example .env     # preencha seu usuário Linux e seu username do LeetCode
+sudo ./install.sh
 gamelock status          # grava a linha de base
 ```
 
 Depois, **reinicie o navegador** por completo. No Chrome flatpak: `flatpak kill com.google.Chrome`.
 
-Se existir um `config.toml` na pasta do projeto (ignorado pelo git), o `install.sh` usa ele no lugar do `config.example.toml`. Reinstalar mantém o `/etc/gamelock/config.toml` já instalado.
+Sem `.env`, o `install.sh` pergunta o username do LeetCode e usa o usuário que rodou o `sudo`.
 
 ## Uso
 
@@ -72,7 +73,14 @@ Se existir um `config.toml` na pasta do projeto (ignorado pelo git), o `install.
 
 ### Configuração
 
-Edite `/etc/gamelock/config.toml` com sudo. O daemon recarrega o arquivo sozinho. Veja os comentários em [`config.example.toml`](config.example.toml): minutos por problema, launchers, apps flatpak, pastas de jogos e sites.
+São dois arquivos:
+
+| Arquivo | Vai para | O que tem |
+|---|---|---|
+| [`config.toml`](config.toml) (versionado) | `/etc/gamelock/config.toml` | regras genéricas: minutos por problema, launchers, apps flatpak, pastas de jogos e sites |
+| `.env` (só no seu PC, ver [`.env.example`](.env.example)) | `/etc/gamelock/gamelock.env` | `GAMELOCK_USER`, `LEETCODE_USERNAME` e os extras pessoais `EXTRA_GAME_DIRS`, `EXTRA_PROCESS_NAMES` e `EXTRA_BLOCKED_SITES`, separados por vírgula |
+
+Depois de editar algum deles, rode `sudo ./install.sh` de novo. Você também pode editar direto os arquivos em `/etc/gamelock`: o daemon os recarrega sozinho.
 
 Para testar a detecção sem fechar nada:
 

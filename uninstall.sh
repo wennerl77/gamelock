@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "Rode com sudo: sudo $0"; exit 1; }
 
-USER_NAME=$(sed -n 's/^user *= *"\(.*\)"/\1/p' /etc/gamelock/config.toml 2>/dev/null || true)
+USER_NAME=$(sed -n 's/^GAMELOCK_USER=//p' /etc/gamelock/gamelock.env 2>/dev/null | tail -1 | tr -d "\"'" || true)
 systemctl disable --now gamelock 2>/dev/null || true
 
 # remove a CA local dos navegadores do usuário

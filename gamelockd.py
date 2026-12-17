@@ -9,6 +9,7 @@ problemas você resolveu no LeetCode.
     gamelockd.py                      # modo normal (root, via systemd)
     gamelockd.py --dry-run            # só mostra o que seria fechado
     gamelockd.py --config arquivo     # outro config (para testes)
+    gamelockd.py --env arquivo        # outro .env (para testes)
 """
 import glob
 import html
@@ -28,7 +29,8 @@ import time
 import tomllib
 import urllib.request
 
-CONFIG_PATH = "/etc/gamelock/config.toml"
+CONFIG_PATH = "/etc/gamelock/config.toml"   # config genérico (vem do repositório)
+ENV_PATH = "/etc/gamelock/gamelock.env"     # dados pessoais (vem do seu .env)
 STATE_PATH = "/var/lib/gamelock/state.json"
 SOCKET_PATH = "/run/gamelock.sock"
 HOSTS_PATH = "/etc/hosts"
@@ -64,15 +66,49 @@ def log(msg):
 
 # ---------------------------------------------------------------- config
 
+def load_env(path):
+    """Lê um arquivo KEY=VALUE (estilo .env): ignora comentários e aspas."""
+    env = {}
+    try:
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                key = key.strip().removeprefix("export ").strip()
+                val = val.strip()
+                if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+                    val = val[1:-1]
+                env[key] = val
+    except FileNotFoundError:
+        pass
+    return env
+
+
+def env_list(env, key):
+    """Lista separada por vírgulas: "a, b,c" -> ["a", "b", "c"]."""
+    return [x.strip() for x in env.get(key, "").split(",") if x.strip()]
+
+
 class Config:
-    def __init__(self, path):
+    def __init__(self, path, env_path):
         self.path = path
+        self.env_path = env_path
         self.mtime = None
         self.reload()
 
+    def _mtimes(self):
+        def m(p):
+            try:
+                return os.stat(p).st_mtime
+            except FileNotFoundError:
+                return None
+        return (m(self.path), m(self.env_path))
+
     def reload_if_changed(self):
         try:
-            if os.stat(self.path).st_mtime != self.mtime:
+            if self._mtimes() != self.mtime:
                 self.reload()
                 log("config recarregado")
                 return True
@@ -81,29 +117,37 @@ class Config:
         return False
 
     def reload(self):
-        st = os.stat(self.path)
+        mtimes = self._mtimes()
         with open(self.path, "rb") as f:
             c = tomllib.load(f)
-        pw = pwd.getpwnam(c["user"])
+        env = load_env(self.env_path)
+        user = env.get("GAMELOCK_USER")
+        leetcode = env.get("LEETCODE_USERNAME")
+        if not user or not leetcode:
+            raise RuntimeError(f"defina GAMELOCK_USER e LEETCODE_USERNAME em {self.env_path}")
+        pw = pwd.getpwnam(user)
         home = pw.pw_dir
 
         def expand(p):
             return os.path.normpath(home + p[1:] if p.startswith("~") else p)
 
-        self.user = c["user"]
+        self.user = user
         self.home = home
         self.uid = pw.pw_uid
-        self.leetcode_username = c["leetcode_username"]
+        self.leetcode_username = leetcode
         self.minutes_per_problem = int(c.get("minutes_per_problem", 30))
         self.warn_minutes = sorted(int(m) for m in c.get("warn_minutes", [5, 1]))
-        self.process_names = {n.lower() for n in c.get("process_names", [])}
+        self.process_names = {n.lower() for n in
+                              c.get("process_names", []) + env_list(env, "EXTRA_PROCESS_NAMES")}
         self.flatpak_apps = list(c.get("flatpak_apps", []))
         self.runner_keywords = [k.lower() for k in c.get("runner_keywords", [])]
-        self.game_dirs = [expand(d) for d in c.get("game_dirs", [])]
+        self.game_dirs = [expand(d) for d in
+                          c.get("game_dirs", []) + env_list(env, "EXTRA_GAME_DIRS")]
         # Mesmo caminho no formato do Wine: Z:\home\<usuário>\Games
         self.wine_dirs = ["z:" + d.replace("/", "\\").lower() for d in self.game_dirs]
-        self.blocked_sites = list(c.get("blocked_sites", []))
-        self.mtime = st.st_mtime
+        self.blocked_sites = list(dict.fromkeys(
+            c.get("blocked_sites", []) + env_list(env, "EXTRA_BLOCKED_SITES")))
+        self.mtime = mtimes
 
 
 # ---------------------------------------------------------------- state
@@ -716,7 +760,10 @@ def main():
     cfg_path = CONFIG_PATH
     if "--config" in sys.argv:
         cfg_path = sys.argv[sys.argv.index("--config") + 1]
-    cfg = Config(cfg_path)
+    env_path = ENV_PATH
+    if "--env" in sys.argv:
+        env_path = sys.argv[sys.argv.index("--env") + 1]
+    cfg = Config(cfg_path, env_path)
     state = State(STATE_PATH if not DRY_RUN else "/nonexistent/state.json")
     daemon = Daemon(cfg, state)
 

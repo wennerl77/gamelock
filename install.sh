@@ -15,30 +15,41 @@ install -Dm644 -o root -g root gamelock.service /etc/systemd/system/gamelock.ser
 install -d  -m700 -o root -g root /var/lib/gamelock
 install -d  -m755 -o root -g root /etc/gamelock
 
-CONFIG=/etc/gamelock/config.toml
-if [[ -f "$CONFIG" ]]; then
-  echo "Mantendo o config existente em $CONFIG"
-else
-  # config.toml local (pessoal, fora do git) tem prioridade sobre o exemplo
-  if [[ -f config.toml ]]; then SRC=config.toml; else SRC=config.example.toml; fi
-  install -m644 -o root -g root "$SRC" "$CONFIG"
+# config genérico: sempre a versão do repositório
+install -m644 -o root -g root config.toml /etc/gamelock/config.toml
 
-  if grep -q '__USER__' "$CONFIG"; then
-    USER_NAME="${SUDO_USER:-}"
-    while [[ -z "$USER_NAME" || "$USER_NAME" == root ]]; do
-      read -rp "Usuário Linux que vai ter os jogos bloqueados: " USER_NAME
-    done
-    sed -i "s/__USER__/$USER_NAME/" "$CONFIG"
-  fi
-  if grep -q '__LEETCODE_USERNAME__' "$CONFIG"; then
-    LC=""
-    while [[ ! "$LC" =~ ^[A-Za-z0-9_-]+$ ]]; do
-      read -rp "Seu username do LeetCode: " LC
-    done
-    sed -i "s/__LEETCODE_USERNAME__/$LC/" "$CONFIG"
-  fi
-  echo "Config criado em $CONFIG (edite com sudo para ajustar jogos e sites)"
+# dados pessoais: .env local > o já instalado > perguntar
+ENV_FILE=/etc/gamelock/gamelock.env
+if [[ -f .env ]]; then
+  install -m600 -o root -g root .env "$ENV_FILE"
+  echo "Dados pessoais copiados de .env para $ENV_FILE"
+elif [[ -f "$ENV_FILE" ]]; then
+  echo "Mantendo os dados pessoais em $ENV_FILE"
+else
+  install -m600 -o root -g root .env.example "$ENV_FILE"
+  echo "Sem .env: vou criar $ENV_FILE a partir do .env.example"
 fi
+
+get_env() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1 | tr -d "\"'"; }
+set_env() { sed -i "s|^$1=.*|$1=$2|" "$ENV_FILE"; }
+
+U=$(get_env GAMELOCK_USER)
+if [[ -z "$U" || "$U" == seu_usuario_linux ]] || ! id "$U" &>/dev/null; then
+  U="${SUDO_USER:-}"
+  while [[ -z "$U" || "$U" == root ]] || ! id "$U" &>/dev/null; do
+    read -rp "Usuário Linux que vai ter os jogos bloqueados: " U
+  done
+  set_env GAMELOCK_USER "$U"
+fi
+LC=$(get_env LEETCODE_USERNAME)
+if [[ ! "$LC" =~ ^[A-Za-z0-9_-]+$ || "$LC" == seu_username_leetcode ]]; then
+  LC=""
+  while [[ ! "$LC" =~ ^[A-Za-z0-9_-]+$ ]]; do
+    read -rp "Seu username do LeetCode: " LC
+  done
+  set_env LEETCODE_USERNAME "$LC"
+fi
+echo "Usuário: $U · LeetCode: $LC"
 
 systemctl daemon-reload
 systemctl enable gamelock

@@ -1,10 +1,8 @@
 # Config do gamelock. Fica em /etc/gamelock/config.toml (só root edita).
 # O daemon recarrega este arquivo sozinho quando ele muda.
 #
-# O install.sh preenche `user` e `leetcode_username` na primeira instalação.
-
-user = "__USER__"
-leetcode_username = "__LEETCODE_USERNAME__"
+# Dados pessoais (usuário, LeetCode, pastas e sites extras) ficam no .env:
+# veja .env.example.
 
 # Minutos de jogo ganhos por problema novo resolvido.
 minutes_per_problem = 30
@@ -41,9 +39,7 @@ game_dirs = [
   "~/.var/app/com.valvesoftware.Steam",
   "~/.var/app/com.mojang.Minecraft",
   "~/.var/app/net.lutris.Lutris",
-  # Exemplos de launchers instalados à mão:
-  # "~/Apps/minecraft-launcher",
-  # "~/Apps/curse-forge",
+  # Pastas só suas: use EXTRA_GAME_DIRS no .env
 ]
 
 # Java/Wine/Python cuja linha de comando contenha isso é fechado (Minecraft).

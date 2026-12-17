@@ -1,4 +1,4 @@
-# config pessoal (usuário, LeetCode, pastas próprias); use config.example.toml
-config.toml
+# dados pessoais (usuário, LeetCode, pastas próprias); veja .env.example
+.env
 __pycache__/
 *.pyc
