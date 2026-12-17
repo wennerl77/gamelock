@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""gamelock: CLI do gamelockd.
+
+    gamelock status    consulta o LeetCode, ganha tempo pelos problemas novos e mostra o estado
+    gamelock problem   abre um problema aleatório do LeetCode no navegador
+"""
+import json
+import socket
+import subprocess
+import sys
+
+SOCKET_PATH = "/run/gamelock.sock"
+
+
+def fmt(seconds):
+    s = int(seconds)
+    h, rem = divmod(s, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def status():
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(20)
+            sock.connect(SOCKET_PATH)
+            sock.sendall(b"status\n")
+            data = b""
+            while not data.endswith(b"\n"):
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+    except (FileNotFoundError, ConnectionRefusedError):
+        print("❌ O daemon gamelock não está rodando (systemctl status gamelock).")
+        return 2
+    except socket.timeout:
+        print("❌ O daemon demorou demais para responder.")
+        return 2
+
+    r = json.loads(data)
+    if "error" in r and "locked" not in r:
+        print(f"❌ {r['error']}")
+        return 1
+
+    mpp = r.get("minutes_per_problem", 30)
+    total = r.get("total", r.get("solved_count"))
+    new = r.get("new", 0)
+
+    if r.get("baseline"):
+        print(f"📌 Linha de base gravada: {total} problemas resolvidos.")
+        print(f"   A partir de agora, cada problema novo = {mpp} min de jogo.")
+
+    solved = f"resolvidos no LeetCode: {total}" if total is not None else "LeetCode: ?"
+    if new:
+        plural = "novo" if new == 1 else "novos"
+        solved += f" (+{new} {plural} → +{r.get('gained_minutes', 0)} min)"
+    elif not r.get("baseline") and "total" in r:
+        solved += " (+0 novos)"
+
+    if r["locked"]:
+        print(f"🔒 Bloqueado · {solved} · resolva 1 problema = {mpp} min")
+    else:
+        print(f"🔓 Liberado por {fmt(r['remaining'])} · {solved}")
+
+    if "error" in r:
+        print(f"⚠️  {r['error']}")
+    return 0
+
+
+def problem():
+    url = "https://leetcode.com/problems/random-one-question/all"
+    subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print(f"Abrindo {url}")
+    return 0
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+    if cmd == "status":
+        return status()
+    if cmd == "problem":
+        return problem()
+    print(__doc__.strip())
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

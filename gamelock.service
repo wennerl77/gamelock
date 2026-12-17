@@ -1,0 +1,12 @@
+[Unit]
+Description=gamelock - bloqueia jogos até resolver problemas no LeetCode
+After=local-fs.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I /opt/gamelock/gamelockd.py
+Restart=always
+RestartSec=2
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
